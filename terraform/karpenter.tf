@@ -73,14 +73,19 @@ resource "kubernetes_manifest" "ec2_node_class" {
   depends_on = [helm_release.karpenter]
 }
 
-resource "kubernetes_manifest" "node_pool_x86" {
+# Higher weight = tried first. Dev: Spot (100) then On-Demand (10).
+# Prod: On-Demand only (Spot pools are not created).
+resource "kubernetes_manifest" "node_pool" {
+  for_each = local.node_pools
+
   manifest = {
     apiVersion = "karpenter.sh/v1"
     kind       = "NodePool"
     metadata = {
-      name = "x86"
+      name = each.key
     }
     spec = {
+      weight = each.value.weight
       template = {
         spec = {
           nodeClassRef = {
@@ -92,64 +97,12 @@ resource "kubernetes_manifest" "node_pool_x86" {
             {
               key      = "kubernetes.io/arch"
               operator = "In"
-              values   = ["amd64"]
+              values   = [each.value.arch]
             },
             {
               key      = "karpenter.sh/capacity-type"
               operator = "In"
-              values   = ["spot", "on-demand"]
-            },
-            {
-              key      = "karpenter.k8s.aws/instance-category"
-              operator = "In"
-              values   = ["c", "m", "r"]
-            },
-            {
-              key      = "karpenter.k8s.aws/instance-generation"
-              operator = "Gt"
-              values   = ["2"]
-            }
-          ]
-        }
-      }
-      limits = {
-        cpu = var.karpenter_cpu_limit
-      }
-      disruption = {
-        consolidationPolicy = "WhenEmptyOrUnderutilized"
-        consolidateAfter    = "1m"
-      }
-    }
-  }
-
-  depends_on = [kubernetes_manifest.ec2_node_class]
-}
-
-resource "kubernetes_manifest" "node_pool_graviton" {
-  manifest = {
-    apiVersion = "karpenter.sh/v1"
-    kind       = "NodePool"
-    metadata = {
-      name = "graviton"
-    }
-    spec = {
-      template = {
-        spec = {
-          nodeClassRef = {
-            group = "karpenter.k8s.aws"
-            kind  = "EC2NodeClass"
-            name  = "default"
-          }
-          requirements = [
-            {
-              key      = "kubernetes.io/arch"
-              operator = "In"
-              values   = ["arm64"]
-            },
-            {
-              key      = "karpenter.sh/capacity-type"
-              operator = "In"
-              values   = ["spot", "on-demand"]
+              values   = [each.value.capacity]
             },
             {
               key      = "karpenter.k8s.aws/instance-category"

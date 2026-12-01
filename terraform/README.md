@@ -6,7 +6,7 @@ Terraform POC that creates a **dedicated VPC**, an **Amazon EKS** cluster, and *
 |---|---|
 | VPC | New multi-AZ VPC (public / private / intra) tagged for Karpenter discovery |
 | EKS | Managed control plane + small bootstrap node group (runs the Karpenter controller) |
-| Karpenter | Helm install + `EC2NodeClass` + NodePools `x86` and `graviton` |
+| Karpenter | Helm install + `EC2NodeClass` + arch NodePools (`x86-*`, `graviton-*`) with Spot-first in non-critical envs |
 | Examples | Sample Deployments that pin workload architecture via `nodeSelector` |
 
 ## Prerequisites
@@ -72,9 +72,21 @@ Destroy when finished:
 terraform destroy
 ```
 
+## Capacity preference (Spot vs On-Demand)
+
+Karpenter uses **NodePool `weight`** (higher = tried first):
+
+| Environment | Detected when | Order |
+|---|---|---|
+| Non-critical (dev) | `environment` matches `dev` / `nonprod` / `staging` | **Spot → On-Demand** |
+| Critical (prod) | otherwise | **On-Demand only** (no Spot pools) |
+
+Dev pools: `x86-spot`, `x86-on-demand`, `graviton-spot`, `graviton-on-demand`.  
+Prod pools: `x86-on-demand`, `graviton-on-demand`.
+
 ## Developer guide: run a pod on x86 or Graviton
 
-Karpenter provisions nodes from the matching NodePool when pods request an architecture.
+Karpenter provisions nodes from the matching arch NodePool when pods request an architecture.
 
 | Goal | `nodeSelector` | Example manifest |
 |---|---|---|
