@@ -30,26 +30,26 @@ Recommend **four AWS accounts** under AWS Organizations (plus optional Log Archi
 
 ## 2. Network design
 
+![Innovate Inc. — VPC Network Design (Production)](./docs/03-vpc-network.png)
+
 ### VPC layout (per workload account)
 
 - **CIDR:** non-overlapping ranges (e.g. non-prod `10.20.0.0/16`, prod `10.30.0.0/16`).
 - **AZs:** three Availability Zones.
 - **Subnets**
-  - **Public:** NAT Gateways, Application Load Balancer (ALB), optional bastion (prefer SSM Session Manager instead).
-  - **Private (app):** EKS nodes / Karpenter-provisioned capacity.
-  - **Private (data):** Aurora PostgreSQL, ElastiCache if introduced later — no internet route.
-- **Egress:** NAT Gateway (or NAT instances later for cost) from private app subnets only.
-- **Ingress:** Internet → CloudFront (SPA + API edge) → ALB in public subnets → Kubernetes Ingress / AWS Load Balancer Controller → Services.
-- **DNS:** Route 53 public hosted zone; private Route 53 for internal service discovery if needed.
+  - **Public:** ALB, single NAT Gateway (HA NAT optional later); Internet Gateway.
+  - **Private (app):** EKS nodes / Karpenter-provisioned capacity; no public IPs; IMDSv2.
+  - **Private (data):** Aurora PostgreSQL — no internet route.
+- **Egress:** private app subnets → NAT → IGW.
+- **Ingress:** Internet → CloudFront (+ optional WAF) → ALB → Flask pods.
+- **DNS:** Route 53 public hosted zone; private Route 53 later if needed.
 
 ### Network security
 
-- Security groups as primary micro-segmentation (ALB → node/pod SG → RDS SG).
-- Network ACLs kept simple (default allow within VPC); tighten only where compliance requires.
-- VPC Flow Logs → CloudWatch Logs / S3 in Shared account.
-- No public IPs on nodes or database; IMDSv2 required on instances.
-- Optional: AWS WAF on CloudFront/ALB for OWASP-style rules; GuardDuty + Security Hub in each account.
-
+- Security groups as primary micro-segmentation (`ALB SG` → `EKS node/pod SG` → `Aurora SG` on 5432/TLS).
+- Network ACLs kept simple (default allow within VPC).
+- VPC Flow Logs → CloudWatch Logs / central S3.
+- No public IPs on nodes or database.
 ---
 
 ## 3. High-level diagram (HLD)
@@ -59,6 +59,8 @@ Recommend **four AWS accounts** under AWS Organizations (plus optional Log Archi
 **Diagram 1 — platform HLD:** Users → CloudFront (SPA on S3 + `/api/*` to ALB) → EKS/Flask in private app subnets → Aurora PostgreSQL in private data subnets; Shared account holds ECR, GitHub Actions OIDC, and Terraform state; non-prod shown as a dashed growth path.
 
 **Diagram 2 — account structure:** see [section 1](#1-cloud-environment-structure) (`docs/02-account-structure.png`).
+
+**Diagram 3 — VPC network:** see [section 2](#2-network-design) (`docs/03-vpc-network.png`).
 
 ---
 
