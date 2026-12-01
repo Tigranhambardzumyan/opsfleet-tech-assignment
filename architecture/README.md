@@ -62,33 +62,37 @@ Recommend **four AWS accounts** under AWS Organizations (plus optional Log Archi
 
 **Diagram 3 — VPC network:** see [section 2](#2-network-design) (`docs/03-vpc-network.png`).
 
+**Diagram 4 — EKS compute:** see [section 4](#4-compute-platform-eks) (`docs/04-eks-compute.png`).
+
 ---
 
 ## 4. Compute platform (EKS)
 
+![Innovate Inc. — EKS Compute Platform](./docs/04-eks-compute.png)
+
 ### Cluster
 
 - **Amazon EKS** (current supported Kubernetes minor), private API endpoint preferred; public endpoint restricted by CIDR if temporary admin access is required.
-- **Add-ons:** VPC CNI, CoreDNS, kube-proxy, EBS CSI, AWS Load Balancer Controller, Metrics Server, Cluster Autoscaler **or Karpenter**.
-- **Recommendation for Innovate Inc.:** **Karpenter** for node provisioning — faster scale-out, better Spot utilization, and simpler than managing many Managed Node Group shapes as traffic grows.
+- **Add-ons:** VPC CNI, CoreDNS, kube-proxy, EBS CSI, AWS Load Balancer Controller, Metrics Server.
+- **Recommendation:** **Karpenter** for app node provisioning — faster scale-out, better Spot utilization in non-prod, simpler than many Managed Node Group shapes.
 
 ### Node strategy
 
 | Pool | Role | Instance posture |
 |---|---|---|
-| **Bootstrap / system** | Core add-ons, Karpenter controller | Small On-Demand Managed Node Group (or Fargate for controllers only) |
-| **General app (amd64)** | Legacy/x86 images if any | Spot-first via Karpenter NodePool |
-| **Graviton app (arm64)** | Flask API (multi-arch images) | Spot + On-Demand fallback, ARM (`m7g` / `c7g` family) |
+| **Bootstrap / system** | Karpenter, CoreDNS, LB controller, metrics-server | Small On-Demand MNG; taint `CriticalAddonsOnly` |
+| **x86 / amd64** | Legacy or amd64-only images | Karpenter NodePool; Spot in non-prod, On-Demand in prod |
+| **Graviton / arm64** | Flask API (preferred) | Karpenter NodePool; same capacity policy; better price/performance |
 
-- **Resource allocation:** Requests/limits on every Deployment; Pod Disruption Budgets for API; HPA on CPU/RPS; Karpenter CPU/memory limits per NodePool to cap spend.
-- **Cost:** Prefer Graviton + Spot for stateless API; keep DB and control plane On-Demand.
+- **Resource allocation:** Requests/limits on every container; PDBs; HPA on CPU/RPS; Karpenter CPU/memory limits per NodePool.
+- **Scaling:** HPA scales pods → Pending pods → Karpenter launches matching arch → consolidation on scale-down.
 
 ### Containerization & delivery
 
 1. **Build:** Multi-stage Dockerfiles; multi-arch (`linux/amd64`, `linux/arm64`) via GitHub Actions + `buildx`.
 2. **Registry:** Amazon ECR in Shared account; image scanning on push; immutable tags (`git sha`).
-3. **Deploy:** GitHub Actions OIDC → account-scoped IAM roles → `helm upgrade` / GitOps (Argo CD optional as the team grows). Promote `dev → staging → prod` with environment protection rules.
-4. **Runtime:** Non-root containers, read-only root filesystem where feasible, secrets via AWS Secrets Manager + External Secrets Operator (not plain K8s Secrets for DB passwords).
+3. **Deploy:** GitHub Actions OIDC → account-scoped IAM roles → `helm upgrade` / GitOps (Argo CD optional later). Promote with environment protection rules.
+4. **Runtime:** Non-root containers; secrets via AWS Secrets Manager + IRSA / Pod Identity (not plain K8s Secrets for DB passwords).
 
 ---
 
