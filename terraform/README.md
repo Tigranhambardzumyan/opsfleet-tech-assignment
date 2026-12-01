@@ -1,6 +1,6 @@
 ﻿# EKS + Karpenter (Graviton & Spot)
 
-Terraform POC that creates a **dedicated VPC**, an **Amazon EKS** cluster, and **Karpenter** with separate NodePools for **x86 (amd64)** and **Graviton (arm64)**. Both pools prefer **Spot** (with On-Demand fallback).
+Terraform POC that creates a **dedicated VPC**, an **Amazon EKS** cluster, and **Karpenter** with separate NodePools for **x86 (amd64)** and **Graviton (arm64)**. Non-critical envs prefer **Spot** (On-Demand fallback); prod is On-Demand only.
 
 | Component | What you get |
 |---|---|
@@ -8,6 +8,12 @@ Terraform POC that creates a **dedicated VPC**, an **Amazon EKS** cluster, and *
 | EKS | Managed control plane + small bootstrap node group (runs the Karpenter controller) |
 | Karpenter | Helm install + `EC2NodeClass` + arch NodePools (`x86-*`, `graviton-*`) with Spot-first in non-critical envs |
 | Examples | Sample Deployments that pin workload architecture via `nodeSelector` |
+
+## Architecture
+
+![Opsfleet EKS + Karpenter POC — dedicated VPC, EKS, Karpenter x86 & Graviton Spot NodePools](./docs/architecture.png)
+
+*POC flow: developer `kubectl apply` → pending pods → Karpenter → EC2 Spot/On-Demand nodes (amd64 or arm64). Cluster version in code/README sample: **EKS 1.37** (diagram label may show an older minor; use the variable value).*
 
 ## Prerequisites
 
