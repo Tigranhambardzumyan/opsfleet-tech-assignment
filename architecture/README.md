@@ -61,50 +61,11 @@ AWS Organizations
 
 ## 3. High-level diagram (HLD)
 
-```mermaid
-flowchart TB
-  users([Users]) --> cf[CloudFront<br/>SPA + API edge / WAF]
-  cf --> s3[(S3<br/>React static assets)]
-  cf --> alb[ALB<br/>public subnets]
+![Innovate Inc. — Cloud Platform HLD (AWS)](./docs/01-platform-hld.png)
 
-  subgraph prod [Production Account]
-    subgraph vpc [VPC · 3 AZs]
-      alb --> ingress[AWS LB Controller<br/>Ingress]
-      ingress --> api[EKS · Flask API pods]
-      api --> rds[(Aurora PostgreSQL<br/>Multi-AZ)]
-      api --> ecr_pull[Pull images]
-    end
-  end
+**Diagram 1 — platform HLD:** Users → CloudFront (SPA on S3 + `/api/*` to ALB) → EKS/Flask in private app subnets → Aurora PostgreSQL in private data subnets; Shared account holds ECR, GitHub Actions OIDC, and Terraform state; non-prod shown as a dashed growth path.
 
-  subgraph shared [Shared / Platform Account]
-    ecr[(Amazon ECR)]
-    state[(S3 + DynamoDB<br/>Terraform state)]
-    gha[GitHub Actions<br/>OIDC → IAM roles]
-  end
-
-  gha --> ecr
-  gha --> api
-  ecr_pull --> ecr
-  gh[GitHub<br/>CI/CD] --> gha
-```
-
-Environment topology (non-prod mirrors prod at smaller scale; no production data copies without scrubbing):
-
-```mermaid
-flowchart LR
-  subgraph org [AWS Organizations]
-    mgmt[Management]
-    shared[Shared / Platform]
-    nonprod[Non-production]
-    prod[Production]
-  end
-  mgmt -->|SCPs / SSO| shared
-  mgmt --> nonprod
-  mgmt --> prod
-  shared -->|ECR · state · OIDC roles| nonprod
-  shared --> prod
-```
-
+Account topology detail is covered in section 1 and will also get a dedicated diagram (diagram 2).
 ---
 
 ## 4. Compute platform (EKS)

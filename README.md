@@ -15,4 +15,4 @@ Terraform under [`terraform/`](./terraform/) creates a dedicated VPC, EKS, and K
 | Path | What it covers |
 |---|---|
 | [`terraform/`](./terraform/) | VPC + EKS + Karpenter (x86 & Graviton Spot) |
-| [`architecture/`](./architecture/) | Innovate Inc. design (AWS) + HLD |
+| [`architecture/`](./architecture/) | Innovate Inc. design (AWS) + [platform HLD](./architecture/docs/01-platform-hld.png) |
