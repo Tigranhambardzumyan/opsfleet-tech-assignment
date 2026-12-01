@@ -66,6 +66,8 @@ Recommend **four AWS accounts** under AWS Organizations (plus optional Log Archi
 
 **Diagram 5 — CI/CD & containers:** see [Containerization & delivery](#containerization--delivery) (`docs/05-cicd-containers.png`).
 
+**Diagram 6 — Database:** see [section 5](#5-database-postgresql) (`docs/06-database-aurora.png`).
+
 ---
 
 ## 4. Compute platform (EKS)
@@ -102,16 +104,18 @@ Recommend **four AWS accounts** under AWS Organizations (plus optional Log Archi
 
 ## 5. Database (PostgreSQL)
 
-**Service: Amazon Aurora PostgreSQL (provisioned or Aurora Serverless v2)**
+![Innovate Inc. — Database Architecture (Aurora PostgreSQL)](./docs/06-database-aurora.png)
+
+**Service: Amazon Aurora PostgreSQL** (Serverless v2 early; provisioned/`db.r6g` as load grows) — not self-managed Postgres on EKS.
 
 | Concern | Approach |
 |---|---|
-| **Why Aurora** | Managed PostgreSQL-compatible engine, storage autoscaling, fast failover, PITR — better fit than self-managed Postgres on EKS for sensitive data. |
-| **HA** | Multi-AZ writer + reader; app uses reader endpoint for read-heavy paths when ready. |
-| **Backups** | Continuous Aurora backups + PITR; retention aligned to RPO (e.g. 7–35 days). Snapshot copy to another region when DR is formalized. |
-| **DR** | Document RPO/RTO; start with in-region Multi-AZ; add Aurora Global Database when multi-region latency/DR justifies cost. |
-| **Security** | Private subnets only; SG allow from EKS node/pod SG; encryption at rest (KMS CMK); TLS in transit; IAM auth optional; credentials in Secrets Manager with rotation. |
-| **Early stage** | Aurora Serverless v2 minimizes idle cost while traffic is still low; scale up capacity units as growth materializes. |
+| **Why Aurora** | Managed PostgreSQL-compatible engine, storage autoscaling, fast failover, PITR — better for sensitive data than Postgres on EKS. |
+| **HA** | Multi-AZ writer + reader; failover typically &lt; 1–2 minutes; optional extra readers later. |
+| **Backups** | Continuous automated backups + PITR (7–35 days); manual snapshots before major changes. |
+| **DR** | Phase 1: in-region Multi-AZ + PITR. Phase 2: cross-region snapshot copy or Aurora Global Database. |
+| **Security** | Private data subnets (no internet); SG allow 5432/TLS only from EKS app SG; KMS at rest; TLS in transit; Secrets Manager + IRSA. |
+| **Early stage** | Aurora Serverless v2 for low idle cost at hundreds of users/day. |
 
 ---
 
