@@ -1,0 +1,5 @@
+﻿bucket         = "opsfleet-tfstate-ACCOUNT_ID"
+key            = "opsfleet/ENVIRONMENT/terraform.tfstate"
+region         = "us-east-1"
+dynamodb_table = "opsfleet-tf-locks"
+encrypt        = true

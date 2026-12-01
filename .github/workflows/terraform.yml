@@ -1,0 +1,162 @@
+﻿name: Terraform
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub Environment to use
+        required: true
+        type: choice
+        options:
+          - opsfleet-dev
+          - opsfleet-prod
+      action:
+        description: Terraform action
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+        default: plan
+
+  pull_request:
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+
+concurrency:
+  group: terraform-${{ github.event.inputs.environment || 'opsfleet-dev' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+jobs:
+  terraform:
+    name: Terraform (${{ github.event.inputs.environment || 'opsfleet-dev' }})
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'opsfleet-dev' }}
+
+    defaults:
+      run:
+        working-directory: ${{ vars.TF_WORKING_DIR || 'terraform' }}
+        shell: bash
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+      TF_VAR_environment: ${{ vars.ENVIRONMENT }}
+      TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+      TF_VAR_ecr_public_region: ${{ vars.ECR_PUBLIC_REGION }}
+      TF_VAR_cluster_name: ${{ vars.CLUSTER_NAME }}
+      TF_VAR_cluster_version: ${{ vars.CLUSTER_VERSION }}
+      TF_VAR_vpc_cidr: ${{ vars.VPC_CIDR }}
+      TF_VAR_peer_vpc_cidr: ${{ vars.PEER_VPC_CIDR }}
+      TF_VAR_enable_openvpn: ${{ vars.ENABLE_OPENVPN }}
+      TF_VAR_create_transit_gateway: ${{ vars.CREATE_TRANSIT_GATEWAY }}
+      TF_VAR_transit_gateway_id: ${{ vars.TRANSIT_GATEWAY_ID }}
+      TF_VAR_transit_gateway_name: ${{ vars.TRANSIT_GATEWAY_NAME }}
+      TF_VAR_transit_gateway_asn: ${{ vars.TRANSIT_GATEWAY_ASN }}
+      TF_VAR_openvpn_instance_type: ${{ vars.OPENVPN_INSTANCE_TYPE }}
+      TF_VAR_openvpn_allowed_cidrs: ${{ vars.OPENVPN_ALLOWED_CIDRS }}
+      TF_VAR_karpenter_chart_version: ${{ vars.KARPENTER_CHART_VERSION }}
+      TF_VAR_karpenter_cpu_limit: ${{ vars.KARPENTER_CPU_LIMIT }}
+      TF_VAR_bootstrap_instance_types: ${{ vars.BOOTSTRAP_INSTANCE_TYPES }}
+      TF_VAR_bootstrap_min_size: ${{ vars.BOOTSTRAP_MIN_SIZE }}
+      TF_VAR_bootstrap_max_size: ${{ vars.BOOTSTRAP_MAX_SIZE }}
+      TF_VAR_bootstrap_desired_size: ${{ vars.BOOTSTRAP_DESIRED_SIZE }}
+      TF_VAR_project_name: ${{ vars.PROJECT_NAME }}
+      TF_VAR_cost_center: ${{ vars.COST_CENTER }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-session-name: github-${{ github.event.inputs.environment || 'opsfleet-dev' }}-${{ github.run_id }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.4"
+          terraform_wrapper: false
+
+      - name: Terraform Fmt
+        id: fmt
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init
+        id: init
+        run: |
+          set -euo pipefail
+          terraform init -input=false \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="key=${TF_STATE_KEY}" \
+            -backend-config="region=${TF_STATE_REGION}" \
+            -backend-config="dynamodb_table=${TF_STATE_DYNAMODB_TABLE}" \
+            -backend-config="encrypt=true"
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_STATE_KEY: ${{ vars.TF_STATE_KEY }}
+          TF_STATE_REGION: ${{ vars.TF_STATE_REGION || vars.AWS_REGION }}
+          TF_STATE_DYNAMODB_TABLE: ${{ vars.TF_STATE_DYNAMODB_TABLE }}
+
+      - name: Terraform Validate
+        id: validate
+        run: terraform validate -no-color
+
+      - name: Terraform Plan
+        id: plan
+        run: |
+          set -euo pipefail
+          terraform plan -input=false -no-color -out=tfplan
+          terraform show -no-color tfplan > tfplan.txt
+
+      - name: Upload plan artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ github.event.inputs.environment || 'opsfleet-dev' }}-${{ github.run_id }}
+          path: |
+            ${{ vars.TF_WORKING_DIR || 'terraform' }}/tfplan
+            ${{ vars.TF_WORKING_DIR || 'terraform' }}/tfplan.txt
+          retention-days: 7
+
+      - name: Comment plan on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const planPath = '${{ vars.TF_WORKING_DIR || 'terraform' }}/tfplan.txt';
+            let plan = fs.readFileSync(planPath, 'utf8');
+            if (plan.length > 60000) {
+              plan = plan.substring(0, 60000) + '\n...truncated...';
+            }
+            const envName = '${{ github.event.inputs.environment || 'opsfleet-dev' }}';
+            const body = `### Terraform Plan (\`${envName}\`)\n\n\`\`\`\n${plan}\n\`\`\``;
+            github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body
+            });
+
+      - name: Terraform Apply
+        if: >
+          github.event_name == 'workflow_dispatch' &&
+          github.event.inputs.action == 'apply'
+        run: terraform apply -input=false -auto-approve tfplan

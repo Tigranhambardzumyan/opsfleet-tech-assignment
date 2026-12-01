@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-graviton
+  labels:
+    app: demo-graviton
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: demo-graviton
+  template:
+    metadata:
+      labels:
+        app: demo-graviton
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      containers:
+        - name: pause
+          image: public.ecr.aws/eks-distro/kubernetes/pause:3.9
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
