@@ -6,7 +6,13 @@
 └── terraform/      # EKS + Karpenter POC (Spot / Graviton)
 ```
 
+## Technical POC — EKS + Karpenter (Graviton & Spot)
+
+![Opsfleet EKS + Karpenter POC](./terraform/docs/architecture.png)
+
+Terraform under [`terraform/`](./terraform/) creates a dedicated VPC, EKS, and Karpenter NodePools for **x86** and **Graviton (arm64)** with Spot in non-critical envs. Details and developer examples: [`terraform/README.md`](./terraform/README.md).
+
 | Path | What it covers |
 |---|---|
-| [`architecture/`](./architecture/) | Account layout, VPC, EKS, Aurora PostgreSQL, HLD diagrams |
-| [`terraform/`](./terraform/) | VPC + EKS + Karpenter (x86 & Graviton Spot) — see the [Terraform README](./terraform/README.md) |
+| [`terraform/`](./terraform/) | VPC + EKS + Karpenter (x86 & Graviton Spot) |
+| [`architecture/`](./architecture/) | Innovate Inc. design (AWS) + HLD |
