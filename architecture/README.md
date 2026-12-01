@@ -64,6 +64,8 @@ Recommend **four AWS accounts** under AWS Organizations (plus optional Log Archi
 
 **Diagram 4 — EKS compute:** see [section 4](#4-compute-platform-eks) (`docs/04-eks-compute.png`).
 
+**Diagram 5 — CI/CD & containers:** see [Containerization & delivery](#containerization--delivery) (`docs/05-cicd-containers.png`).
+
 ---
 
 ## 4. Compute platform (EKS)
@@ -89,9 +91,11 @@ Recommend **four AWS accounts** under AWS Organizations (plus optional Log Archi
 
 ### Containerization & delivery
 
+![Innovate Inc. — Containerization & CI/CD](./docs/05-cicd-containers.png)
+
 1. **Build:** Multi-stage Dockerfiles; multi-arch (`linux/amd64`, `linux/arm64`) via GitHub Actions + `buildx`.
 2. **Registry:** Amazon ECR in Shared account; image scanning on push; immutable tags (`git sha`).
-3. **Deploy:** GitHub Actions OIDC → account-scoped IAM roles → `helm upgrade` / GitOps (Argo CD optional later). Promote with environment protection rules.
+3. **Deploy:** GitHub Actions OIDC → account-scoped IAM roles → `helm upgrade` (Argo CD optional later). Promote `PR → main → non-prod → approval → prod`. SPA: build → S3 → CloudFront invalidate.
 4. **Runtime:** Non-root containers; secrets via AWS Secrets Manager + IRSA / Pod Identity (not plain K8s Secrets for DB passwords).
 
 ---
