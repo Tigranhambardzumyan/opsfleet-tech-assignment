@@ -8,30 +8,23 @@ Architectural design for Innovate Inc.’s web application: React SPA + Python/F
 
 ## 1. Cloud environment structure
 
-Recommend **four AWS accounts** under AWS Organizations (plus optional Log Archive later):
+Recommend **four AWS accounts** under AWS Organizations (plus optional Log Archive / Security later):
+
+![Innovate Inc. — AWS Account Structure](./docs/02-account-structure.png)
 
 | Account | Purpose |
 |---|---|
 | **Management** | Organizations, SCPs, billing, SSO (IAM Identity Center). No workloads. |
 | **Shared / Platform** | CI/CD roles (OIDC), container registry (ECR), Terraform remote state (S3 + DynamoDB), shared networking artifacts if needed. |
 | **Non-production** | Dev/staging EKS, non-prod RDS, lower blast radius for experiments. |
-| **Production** | Production EKS, Aurora PostgreSQL, WAF, stricter SCPs. |
+| **Production** | Production EKS, Aurora PostgreSQL, WAF, stricter SCPs. Sensitive user data lives here. |
 
 **Why this layout**
 
-- **Isolation:** Compromised non-prod credentials cannot mutate prod data stores.
+- **Isolation:** Compromised non-prod credentials cannot mutate prod data stores; promote via CI/CD only.
 - **Billing:** Clear cost attribution per environment; production budgets and alerts stay separate.
-- **Management:** SCPs and SSO roles applied once at the OU level; least privilege per account.
-- **Startup-friendly:** Four accounts is enough isolation without the overhead of a full enterprise landing zone on day one. Expand later (security tooling, log archive, sandbox) when headcount and compliance demand it.
-
-```text
-AWS Organizations
-├── Management
-└── Workloads OU
-    ├── Shared / Platform
-    ├── Non-production
-    └── Production
-```
+- **Management:** SCPs and SSO roles applied once at the OU level; least privilege per account; no workloads in the management account.
+- **Startup-friendly:** Four accounts is enough isolation without a full enterprise landing zone on day one. Expand later (Log Archive, Security/Audit) when needed.
 
 ---
 
@@ -65,7 +58,8 @@ AWS Organizations
 
 **Diagram 1 — platform HLD:** Users → CloudFront (SPA on S3 + `/api/*` to ALB) → EKS/Flask in private app subnets → Aurora PostgreSQL in private data subnets; Shared account holds ECR, GitHub Actions OIDC, and Terraform state; non-prod shown as a dashed growth path.
 
-Account topology detail is covered in section 1 and will also get a dedicated diagram (diagram 2).
+**Diagram 2 — account structure:** see [section 1](#1-cloud-environment-structure) (`docs/02-account-structure.png`).
+
 ---
 
 ## 4. Compute platform (EKS)
