@@ -1,84 +1,113 @@
-﻿# Opsfleet Terraform
+﻿# EKS + Karpenter (Graviton & Spot)
 
-Single Terraform root for **opsfleet-dev** and **opsfleet-prod**. Values come from **GitHub Environment** variables/secrets (`TF_VAR_*` in CI). No `.tfvars` are committed.
+Terraform POC that creates a **dedicated VPC**, an **Amazon EKS** cluster, and **Karpenter** with separate NodePools for **x86 (amd64)** and **Graviton (arm64)**. Both pools prefer **Spot** (with On-Demand fallback).
 
-## Layout
-
-| Path | Role |
+| Component | What you get |
 |---|---|
-| `*.tf` | VPC, EKS, Karpenter, OpenVPN, Transit Gateway |
-| `backend.tf` | Partial S3 backend (config via `backend.hcl` or CI) |
-| `backend.hcl.example` | Template for local remote state |
-| `bootstrap-oidc/` | One-time GitHub OIDC IAM roles |
-| `examples/` | Sample amd64 / arm64 Deployments |
+| VPC | New multi-AZ VPC (public / private / intra) tagged for Karpenter discovery |
+| EKS | Managed control plane + small bootstrap node group (runs the Karpenter controller) |
+| Karpenter | Helm install + `EC2NodeClass` + NodePools `x86` and `graviton` |
+| Examples | Sample Deployments that pin workload architecture via `nodeSelector` |
 
-## Environment differences (GitHub vars only)
+## Prerequisites
 
-| Variable | opsfleet-dev | opsfleet-prod |
-|---|---|---|
-| `ENABLE_OPENVPN` | `true` | `false` |
-| `CREATE_TRANSIT_GATEWAY` | `true` | `false` |
-| `VPC_CIDR` / `PEER_VPC_CIDR` | `10.0.0.0/16` ↔ `10.10.0.0/16` | swapped |
-| `CLUSTER_NAME` / `COST_CENTER` | `*-dev` | `*-prod` |
+- Terraform `>= 1.5.7`
+- AWS credentials with permissions to create VPC, EKS, IAM, EC2, and related resources
+- AWS CLI + `kubectl` (only needed to try the developer examples after apply)
 
-## Required GitHub Environment configuration
+## How to use this Terraform
 
-**Secret**
-
-- `AWS_ROLE_ARN` — IAM role from `bootstrap-oidc`
-
-**Variables (Terraform)**
-
-- `ENVIRONMENT`, `AWS_REGION`, `ECR_PUBLIC_REGION`
-- `CLUSTER_NAME`, `CLUSTER_VERSION`, `VPC_CIDR`, `PEER_VPC_CIDR`
-- `ENABLE_OPENVPN`, `CREATE_TRANSIT_GATEWAY`, `TRANSIT_GATEWAY_ID`, `TRANSIT_GATEWAY_NAME`, `TRANSIT_GATEWAY_ASN`
-- `OPENVPN_INSTANCE_TYPE`, `OPENVPN_ALLOWED_CIDRS`
-- `KARPENTER_CHART_VERSION`, `KARPENTER_CPU_LIMIT`
-- `BOOTSTRAP_INSTANCE_TYPES`, `BOOTSTRAP_MIN_SIZE`, `BOOTSTRAP_MAX_SIZE`, `BOOTSTRAP_DESIRED_SIZE`
-- `PROJECT_NAME`, `COST_CENTER`
-- `TF_WORKING_DIR` (optional, default `terraform`)
-
-**Variables (remote state)**
-
-- `TF_STATE_BUCKET`
-- `TF_STATE_KEY` (e.g. `opsfleet/opsfleet-dev/terraform.tfstate`)
-- `TF_STATE_REGION`
-- `TF_STATE_DYNAMODB_TABLE`
-
-## AWS OIDC bootstrap
+From the repo root:
 
 ```bash
-cd terraform/bootstrap-oidc
-terraform init
-terraform apply
-terraform output -raw set_github_secrets_commands
+cd terraform
+
+# Optional: remote state (copy and edit, or use local state for a quick POC)
+# cp backend.hcl.example backend.hcl
+# terraform init -backend-config=backend.hcl
+
+terraform init -backend=false   # local state for a simple POC
 ```
 
-If the OIDC provider already exists: `terraform apply -var="create_oidc_provider=false"`.
-
-## Remote state
-
-1. Create an encrypted S3 bucket and DynamoDB lock table (once, ideally in a shared account).
-2. Copy `backend.hcl.example` → `backend.hcl` (gitignored) and fill in values.
-3. Mirror the same values as GitHub Environment `TF_STATE_*` variables.
-
-## Local usage
+Provide variables (env exports, `-var`, or a local `*.tfvars` file that you do **not** commit). Minimal POC example — OpenVPN / Transit Gateway off:
 
 ```bash
 export TF_VAR_environment=opsfleet-dev
 export TF_VAR_aws_region=us-east-1
-# ... remaining TF_VAR_* matching the GitHub Environment
+export TF_VAR_ecr_public_region=us-east-1
+export TF_VAR_cluster_name=opsfleet-eks
+export TF_VAR_cluster_version=1.37          # latest EKS Kubernetes version
+export TF_VAR_vpc_cidr=10.0.0.0/16
+export TF_VAR_peer_vpc_cidr=10.10.0.0/16    # unused when TGW is disabled
+export TF_VAR_enable_openvpn=false
+export TF_VAR_create_transit_gateway=false
+export TF_VAR_transit_gateway_id=""
+export TF_VAR_transit_gateway_name=opsfleet-tgw
+export TF_VAR_transit_gateway_asn=64512
+export TF_VAR_openvpn_instance_type=t3.small
+export TF_VAR_openvpn_allowed_cidrs='["0.0.0.0/0"]'
+export TF_VAR_karpenter_chart_version=1.15.3
+export TF_VAR_karpenter_cpu_limit=1000
+export TF_VAR_bootstrap_instance_types='["m5.large"]'
+export TF_VAR_bootstrap_min_size=2
+export TF_VAR_bootstrap_max_size=3
+export TF_VAR_bootstrap_desired_size=2
+export TF_VAR_project_name=opsfleet
+export TF_VAR_cost_center=opsfleet-dev
 
-terraform -chdir=terraform init -backend-config=backend.hcl
-terraform -chdir=terraform fmt -recursive
-terraform -chdir=terraform validate
-terraform -chdir=terraform plan
+terraform plan
+terraform apply
 ```
 
-## CI
+After apply, configure kubectl using the output hint:
 
-Workflow: `.github/workflows/terraform.yml`
+```bash
+aws eks update-kubeconfig --region us-east-1 --name opsfleet-eks
+# or: $(terraform output -raw configure_kubectl)   # after adjusting for your shell
+```
 
-- PRs / pushes touching `terraform/**` → `fmt`, `init`, `validate`, `plan` (default env `opsfleet-dev`)
-- `workflow_dispatch` → choose environment + `plan` or `apply`
-- Apply only via manual dispatch with `action=apply`
+Destroy when finished:
+
+```bash
+terraform destroy
+```
+
+## Developer guide: run a pod on x86 or Graviton
+
+Karpenter provisions nodes from the matching NodePool when pods request an architecture.
+
+| Goal | `nodeSelector` | Example manifest |
+|---|---|---|
+| x86 / amd64 | `kubernetes.io/arch: amd64` | [`examples/deployment-x86.yaml`](./examples/deployment-x86.yaml) |
+| Graviton / arm64 | `kubernetes.io/arch: arm64` | [`examples/deployment-graviton.yaml`](./examples/deployment-graviton.yaml) |
+
+```bash
+# x86
+kubectl apply -f examples/deployment-x86.yaml
+kubectl get pods -l app=demo-x86 -o wide
+kubectl get nodes -l kubernetes.io/arch=amd64
+
+# Graviton
+kubectl apply -f examples/deployment-graviton.yaml
+kubectl get pods -l app=demo-graviton -o wide
+kubectl get nodes -l kubernetes.io/arch=arm64
+```
+
+Clean up the demos:
+
+```bash
+kubectl delete -f examples/deployment-x86.yaml
+kubectl delete -f examples/deployment-graviton.yaml
+```
+
+Use a multi-arch or arch-matching container image. The examples use the EKS `pause` image so Karpenter can schedule without pulling a single-arch app image.
+
+## Layout
+
+```text
+terraform/
+├── vpc.tf / eks.tf / karpenter.tf   # core POC
+├── openvpn.tf / transit_gateway.tf  # optional extras (off in the sample above)
+├── examples/                        # developer Deployments
+└── bootstrap-oidc/                  # optional GitHub Actions OIDC roles
+```
