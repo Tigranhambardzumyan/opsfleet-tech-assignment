@@ -1,4 +1,4 @@
-﻿name: Terraform
+name: Terraform
 
 on:
   workflow_dispatch:
@@ -90,7 +90,7 @@ jobs:
           role-session-name: github-${{ github.event.inputs.environment || 'opsfleet-dev' }}-${{ github.run_id }}
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.11.4"
           terraform_wrapper: false
